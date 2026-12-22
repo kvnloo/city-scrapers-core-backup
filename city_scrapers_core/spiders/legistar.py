@@ -137,7 +137,7 @@ class LegistarSpider(CityScrapersSpider):
             if header_text:
                 headers.append(header_text)
             elif len(header_inputs) > 0:
-                headers.append(header_inputs[0].attrib["value"])
+                headers.append(header_inputs[0].attrib["value"].strip())
             else:
                 headers.append(header.css("img")[0].attrib["alt"])
 

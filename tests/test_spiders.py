@@ -180,3 +180,84 @@ def test_legistar_source():
         == EXAMPLE
     )
     assert spider.legistar_source({"Meeting Details": ""}) == DEFAULT
+
+
+def _legistar_table(ical_header, rows):
+    rows_html = "".join(
+        f'<tr class="{"rgRow" if i % 2 == 0 else "rgAltRow"}">'
+        f'<td><a href="{name_url}">{name}</a></td>'
+        f"<td>{date}</td>"
+        f"<td>{ical}</td>"
+        "</tr>"
+        for i, (name, name_url, date, ical) in enumerate(rows)
+    )
+    return (
+        '<table class="rgMasterTable"><thead><tr>'
+        '<th class="rgHeader"><a href="javascript:void(0)">Name</a>'
+        '<input type="button" value=" " /></th>'
+        '<th class="rgHeader"><a href="javascript:void(0)">Meeting Date</a>'
+        '<input type="button" value=" " /></th>'
+        f'<th class="rgHeader">{ical_header}</th>'
+        f"</tr></thead><tbody>{rows_html}</tbody></table>"
+    )
+
+
+def _ical(meeting_id):
+    return (
+        f'<a href="View.ashx?M=IC&amp;ID={meeting_id}&amp;GUID=X"><img alt="x" /></a>'
+    )
+
+
+ICAL_HEADER_SPACE = (
+    '<img title="Export to Calendar" src="Images/ical.gif" '
+    'alt="Export to Calendar" /><input type="button" value=" " />'
+)
+LEGISTAR_ROWS = [
+    ("Board of Fire and Police", "DepartmentDetail.aspx?ID=1", "12/22/2026", _ical(1)),
+    ("City Council", "DepartmentDetail.aspx?ID=2", "01/19/2027", _ical(2)),
+    ("City Council", "DepartmentDetail.aspx?ID=2", "01/19/2027", _ical(2)),
+    ("Planning", "DepartmentDetail.aspx?ID=3", "01/06/2027", "&nbsp;"),
+]
+
+
+def _parse_table(ical_header):
+    spider = LegistarSpider(
+        name="city_scrapers",
+        start_urls=["https://cityscrapers.legistar.com/Calendar.aspx"],
+    )
+    response = HtmlResponse(
+        url="https://cityscrapers.legistar.com/Calendar.aspx",
+        body=_legistar_table(ical_header, LEGISTAR_ROWS),
+        encoding="utf-8",
+    )
+    return list(spider._parse_legistar_events(response))
+
+
+@pytest.mark.parametrize(
+    "ical_header",
+    [
+        pytest.param(ICAL_HEADER_SPACE, id="single-space-input-value"),
+        pytest.param(
+            ICAL_HEADER_SPACE.replace('value=" "', 'value=""'), id="empty-input"
+        ),
+        pytest.param("ics", id="ics-text"),
+        pytest.param('<img alt="ics" />', id="img-alt-ics"),
+    ],
+)
+def test_legistar_events_ical_header_variants(ical_header):
+    events = _parse_table(ical_header)
+    # duplicate iCal URL is dropped; row without any iCal link is skipped
+    assert [e["Name"]["label"] for e in events] == [
+        "Board of Fire and Police",
+        "City Council",
+    ]
+    assert [e["iCalendar"]["url"] for e in events] == [
+        "https://cityscrapers.legistar.com/View.ashx?M=IC&ID=1&GUID=X",
+        "https://cityscrapers.legistar.com/View.ashx?M=IC&ID=2&GUID=X",
+    ]
+
+
+def test_legistar_events_non_ical_header_with_link_not_renamed():
+    # a different column whose header is only a space must not become iCalendar
+    events = _parse_table('Agenda<input type="button" value=" " />')
+    assert events == []
